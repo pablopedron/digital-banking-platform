@@ -2,7 +2,7 @@
 
 An educational backend for a fictional digital bank. The goal is to learn how banking software handles customers, accounts, transfers and financial records safely.
 
-> **Project status:** Planning stage. This repository does not yet contain a running banking application. All clients, accounts and transactions in the future demo will be fictional. It is not a real bank or production-ready software.
+> **Project status:** Initial application and local PostgreSQL configuration added. The health endpoint is implemented by Spring Boot Actuator; banking features are still planned. Build and database startup have not yet been verified in the development environment. This is a fictional demo, not a real bank or production-ready software.
 
 ## Goals
 
@@ -19,7 +19,7 @@ An educational backend for a fictional digital bank. The goal is to learn how ba
 | Technology | Purpose |
 | --- | --- |
 | Java 21 | Backend language |
-| Spring Boot | REST API and application services |
+| Spring Boot 4.0.10 | REST API and application services |
 | Maven | Build and dependency management |
 | PostgreSQL | Persistent financial data |
 | Flyway | Database migrations |
@@ -73,7 +73,7 @@ Amounts will use fixed-precision decimal arithmetic; floating-point values will 
 ## Development roadmap
 
 - [x] Define project scope and architecture.
-- [ ] Initialize the Spring Boot project and PostgreSQL development environment.
+- [x] Add the Spring Boot project and PostgreSQL development configuration (runtime verification pending).
 - [ ] Add domain models, money validation and database migrations.
 - [ ] Add customer registration and validation.
 - [ ] Add authentication and role-based access.
@@ -89,7 +89,44 @@ Amounts will use fixed-precision decimal arithmetic; floating-point values will 
 
 ## Local development
 
-The initial milestone is documentation only. Build and startup commands will be added when the application is initialized. Do not enter real bank information or credentials into the demo.
+Requirements: JDK 21, Maven 3.9+, Docker with the Compose plugin, and a local shell. Do not enter real bank information or credentials into the demo.
+
+Create a local environment file (only once):
+
+```sh
+umask 077
+cp .env.example .env
+```
+
+Edit `.env` and set `POSTGRES_PASSWORD` to a new local-only password (for example, generate one with `openssl rand -hex 24`). Keep the file private and never commit it. The sample file intentionally has no password. From the project root, in a POSIX shell:
+
+```sh
+docker compose up -d --wait
+set -a
+. ./.env
+set +a
+mvn spring-boot:run
+```
+
+In another terminal:
+
+```sh
+curl -i http://127.0.0.1:8080/actuator/health
+```
+
+Expected with a healthy database: HTTP 200 and `{"status":"UP"}`. If PostgreSQL becomes unavailable, the health endpoint should report DOWN. Only the health management endpoint is exposed; details are hidden. The web server and database port bind to loopback by default.
+
+Run the initial HTTP smoke tests without PostgreSQL:
+
+```sh
+mvn test
+```
+
+The smoke tests disable database auto-configuration; they check application startup, health and management endpoint exposure, not PostgreSQL connectivity. The Compose environment uses a local bootstrap database role, not a production privilege model. Database tables and Flyway migrations will follow in the next milestone.
+
+Stop the Java process with Ctrl+C, then stop PostgreSQL with `docker compose down`. The named volume preserves data. Changing the password in the environment does not change a role password in an existing PostgreSQL volume.
+
+Source layout: `src/main/java` holds the application entry point and future banking modules, `src/main/resources` holds runtime configuration, and `src/test/java` holds tests.
 
 ## Related project
 
