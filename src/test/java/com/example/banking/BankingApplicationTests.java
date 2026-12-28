@@ -41,6 +41,11 @@ class BankingApplicationTests {
         assertEquals(404, get("/actuator/env").statusCode());
     }
 
+    @Test
+    void customerEndpointsAreDisabledByDefault() throws Exception {
+        assertEquals(404, get("/api/customers/00000000-0000-0000-0000-000000000001").statusCode());
+    }
+
     private HttpResponse<String> get(String path) throws Exception {
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
                 .timeout(Duration.ofSeconds(5))

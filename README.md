@@ -2,7 +2,7 @@
 
 An educational backend for a fictional digital bank. The goal is to learn how banking software handles customers, accounts, transfers and financial records safely.
 
-> **Project status:** Initial application, banking domain records, money validation and the first Flyway migration are present. The health endpoint is the only implemented HTTP endpoint. The domain classes were checked with Java 21; Maven, Flyway startup and PostgreSQL migration execution have not yet been verified. This is a fictional demo, not a real bank or production-ready software.
+> **Project status:** The initial application, banking domain, money validation, first Flyway migration and customer management are implemented. The health endpoint is enabled by default; customer registration and lookup are opt-in local demo endpoints until authentication is added. Domain and customer service checks ran with Java 21. Maven tests, HTTP startup and PostgreSQL execution still need verification. This is a fictional demo, not a real bank or production-ready software.
 
 ## Goals
 
@@ -49,13 +49,14 @@ flowchart TD
 
 The modules will use services and repository interfaces. Financial checks belong in the domain and service layers, not just in the HTTP controllers.
 
-## Planned API
+## API
 
-These endpoints describe the target design; they are not implemented yet.
+The customer endpoints are implemented as local demo features, disabled by default until authentication is added. Other business endpoints are planned.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| POST | /api/customers | Register a demo customer |
+| POST | /api/customers | Register a demo customer (opt-in) |
+| GET | /api/customers/{id} | Find a demo customer (opt-in) |
 | POST | /api/auth/token | Authenticate a demo user |
 | POST | /api/accounts | Open a fictional bank account |
 | GET | /api/accounts/{id} | Read an account |
@@ -74,19 +75,27 @@ Amounts use `BigDecimal` with two decimal places and no rounding. The first demo
 
 The Java records live in the customer, account, transfer and money packages. They represent immutable values, not database repositories or HTTP endpoints.
 
-- `Customer`: UUID, name and normalized email (full registration validation comes next).
+- `Customer`: UUID, trimmed name and normalized, validated email.
 - `Account`: UUID, customer UUID and nonnegative EUR balance.
 - `Transfer`: UUID, distinct source and target account UUIDs, positive EUR amount and creation time.
 - `Money`: exact decimal amount with currency and range checks.
 
 Flyway applies `src/main/resources/db/migration/V1__create_banking_tables.sql` at startup. The migration creates customers, accounts and transfers, with primary keys, foreign keys and checks for currency, amount and distinct accounts. PostgreSQL uses unconstrained NUMERIC with explicit scale and range checks to reject fractional cents instead of silently rounding them. A transfer row is only a data model at this stage; atomic posting, balance updates and idempotency are later milestones. Never edit an applied migration; add a new numbered migration instead.
 
+## Customer management
+
+The customer module separates its domain record (`Customer`), repository interface (`CustomerRepository`), application service (`CustomerService`), PostgreSQL adapter (`JdbcCustomerRepository`), configuration and HTTP controller. The domain accepts nonblank names up to 120 characters and a basic ASCII email format up to 254 characters. It normalizes email to lowercase for this demo; this is not email verification or a full RFC email parser.
+
+Registration creates a UUID and inserts the customer using SQL parameters. PostgreSQL's unique email constraint and `ON CONFLICT (email) DO NOTHING` prevent duplicate registrations, including concurrent requests. Lookup uses a UUID parameter. The controller returns 201 with a `Location` header for creation, 400 for invalid input, 409 for a duplicate email and 404 for a missing UUID. Use only synthetic names and addresses ending in `.test` for local examples.
+
+Before authentication is implemented, both endpoints are disabled unless `banking.demo.customers.enabled=true` is set. Do not expose this unauthenticated demo outside loopback.
+
 ## Development roadmap
 
 - [x] Define project scope and architecture.
 - [x] Add the Spring Boot project and PostgreSQL development configuration (runtime verification pending).
 - [x] Add domain models, money validation and database migration (database execution pending).
-- [ ] Add customer registration and validation.
+- [x] Add customer registration and validation (Maven and database verification pending).
 - [ ] Add authentication and role-based access.
 - [ ] Implement account management.
 - [ ] Implement atomic and idempotent transfers.
@@ -127,17 +136,39 @@ curl -i http://127.0.0.1:8080/actuator/health
 
 Expected with a healthy database: HTTP 200 and `{"status":"UP"}`. If PostgreSQL becomes unavailable, the health endpoint should report DOWN. Only the health management endpoint is exposed; details are hidden. The web server and database port bind to loopback by default.
 
-Run the initial HTTP smoke tests without PostgreSQL:
+To try the customer demo, stop the Java process and restart it from the shell with the database environment still loaded:
+
+```sh
+BANKING_DEMO_CUSTOMERS_ENABLED=true mvn spring-boot:run
+```
+
+In another terminal, register a fictional customer:
+
+```sh
+curl -i -X POST http://127.0.0.1:8080/api/customers \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Demo User","email":"demo@example.test"}'
+```
+
+Expected: HTTP 201 and a `Location` header such as `/api/customers/<uuid>`. Use the returned URL to read the customer:
+
+```sh
+curl -i 'http://127.0.0.1:8080/api/customers/<uuid>'
+```
+
+Replace `<uuid>` with the actual UUID (without angle brackets) before running the lookup. Re-registering the same email should return 409. Stop the demo and unset the opt-in flag when finished. These HTTP examples have not yet been executed against PostgreSQL.
+
+Run the HTTP smoke and unit tests without PostgreSQL:
 
 ```sh
 mvn test
 ```
 
-The smoke tests disable database auto-configuration; they check application startup, health and management endpoint exposure, not PostgreSQL connectivity. The Compose environment uses a local bootstrap database role, not a production privilege model. Flyway is disabled for these database-free smoke tests. For normal startup, Flyway is enabled and creates the banking tables; its schema history records applied migrations. Maven and database execution still need verification. To run only the new domain unit tests, use `mvn -Dtest=BankingDomainTests test`.
+The smoke tests disable database auto-configuration; they check application startup, health and management endpoint exposure, not PostgreSQL connectivity. The Compose environment uses a local bootstrap database role, not a production privilege model. Flyway is disabled for these database-free smoke tests. For normal startup, Flyway is enabled and creates the banking tables; its schema history records applied migrations. Maven and database execution still need verification. To run only the domain unit tests, use `mvn -Dtest=BankingDomainTests test`. To run customer service and controller unit tests with an in-memory repository, use `mvn -Dtest=CustomerTests test`. A standalone Java 21 check passed 17 domain and service assertions; the JUnit suite, Spring controller and PostgreSQL adapter have not been executed in this environment.
 
 Stop the Java process with Ctrl+C, then stop PostgreSQL with `docker compose down`. The named volume preserves data. Changing the password in the environment does not change a role password in an existing PostgreSQL volume.
 
-Source layout: `src/main/java` holds the application entry point and future banking modules, `src/main/resources` holds runtime configuration, and `src/test/java` holds tests.
+Source layout: `src/main/java` holds the application entry point and banking modules, `src/main/resources` holds runtime configuration, and `src/test/java` holds tests.
 
 ## Related project
 
